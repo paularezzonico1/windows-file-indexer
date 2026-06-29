@@ -133,6 +133,37 @@ simultaneously and constantly. A `Collections.synchronizedMap(HashMap)` serializ
 - Lets `snapshot()` hand the query engine a live, weakly-consistent view of `values()`
   without copying or locking the whole map.
 
+### The type secondary index (and how it stays consistent without a lock)
+
+The primary index answers "give me the metadata for this path" in O(1). But a
+type-filtered query ("all PDFs") over a primary index alone is an O(n) scan of every
+file. To make those queries O(*matches*), `FileIndexer` maintains a **secondary index**:
+`ConcurrentHashMap<String, Set<Path>>` mapping a file type to the set of paths of that
+type (the sets are `ConcurrentHashMap.newKeySet()`). `QueryEngine` programs to an
+`IndexView` interface and, when a query carries a type filter, pulls candidates from
+`byType(type)` instead of scanning everything.
+
+The interesting part is keeping two maps consistent under concurrency **without a coarse
+lock**. The invariant is: for any path, the main-index entry and its membership in the
+type buckets must agree. The technique is to route *every* per-path mutation through
+`ConcurrentHashMap.compute(path, …)` on the **main** index. `compute` locks that key's
+bin for the duration of the remapping function, so for a given path the main-map write
+and the matching secondary-index write happen as one serialized step; different paths
+still proceed fully in parallel (different bins). Crucially, the remapping function only
+ever touches the *secondary* map, never the main map it is computing on — which is the one
+thing `ConcurrentHashMap.compute` forbids.
+
+Two further safeguards make the secondary index safe to be even briefly stale:
+
+- `byType` re-reads each candidate path from the authoritative main index and drops any
+  that have vanished, so it can never return a deleted entry.
+- `QueryEngine` still applies the type predicate to the candidates, so correctness does
+  not depend on the bucket being exact — the secondary index is a pure accelerator, and a
+  miss would at worst fall back to filtering, never return a wrong result.
+
+A concurrency test drives four producers and asserts the buckets exactly partition the
+index (no duplicates, no omissions) after the dust settles.
+
 ### Counters and shared stats
 
 All cross-thread counters (`eventsProcessed`, `filesIndexed`, `filesDeleted`,

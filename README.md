@@ -19,6 +19,7 @@ structures, database persistence, and Windows-platform scripting.
 - **4.6 ms p50 / 10 ms p99** query latency over the TCP + JSON server.
 - **44 automated tests, ~78% line coverage** (JUnit 5), run on both Linux and Windows in CI.
 - **Lock-free hot path:** producer/consumer over a `BlockingQueue`, `ConcurrentHashMap` index, `AtomicLong` counters, non-blocking NIO server — no locks on the per-event or per-query path.
+- **Concurrent secondary index:** a `type → paths` index makes type-filtered queries O(matches) instead of O(total), kept consistent with the primary index via per-key `compute()` (no coarse lock) — see [`DESIGN.md`](DESIGN.md).
 - **Design patterns with intent:** Strategy (ranking), Repository (persistence), plus immutable value objects.
 - **Zero third-party runtime deps** beyond the SQLite JDBC driver — the JSON protocol and CLI parser are hand-written.
 
