@@ -92,6 +92,24 @@ Building it this way is what made the patterns finally click for me beyond the e
 | `IndexerApplication`  | Wires everything together and owns startup/shutdown.                            |
 | `Main`                | CLI: daemon mode (`--watch`) and query-client mode (`--query`).                |
 
+### Project layout
+
+```
+src/main/java/com/fileindexer/
+├── model/        FileMetadata, FileEvent          (immutable value objects)
+├── watcher/      FileWatcher                       (producer over WatchService)
+├── index/        FileIndexer, IndexView, IndexStats (ConcurrentHashMap + type secondary index)
+├── query/        QueryEngine, SearchQuery,         (filtering + Strategy ranking)
+│                 RankingStrategy + By{Size,Recency,Name}Ranking
+├── persistence/  FileRepository, SqliteFileRepository (Repository pattern)
+├── server/       QueryServer, RequestHandler, QueryRequestHandler (NIO + JSON)
+├── cli/          Main, ArgsParser, IndexerApplication (entry point + wiring)
+├── util/         Json, Checksums                   (dependency-free helpers)
+└── bench/        Benchmark                         (reproducible perf harness)
+```
+
+24 main classes, 10 test classes. See [`DESIGN.md`](DESIGN.md) for the rationale behind each.
+
 ---
 
 ## Build
