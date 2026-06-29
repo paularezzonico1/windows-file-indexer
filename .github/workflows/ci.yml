@@ -29,8 +29,16 @@ jobs:
           java-version: '11'
           cache: maven
 
-      - name: Build and run tests
+      - name: Build, test, and generate coverage
         run: mvn --batch-mode --no-transfer-progress verify
+
+      - name: Upload coverage report
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-coverage-report
+          path: target/site/jacoco
+          if-no-files-found: error
 
       - name: Build fat JAR
         run: mvn --batch-mode --no-transfer-progress -DskipTests package
