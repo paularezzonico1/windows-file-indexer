@@ -1,5 +1,6 @@
 package com.fileindexer.query;
 
+import com.fileindexer.index.IndexView;
 import com.fileindexer.model.FileMetadata;
 
 import java.nio.file.FileSystems;
@@ -18,15 +19,26 @@ import java.util.stream.Collectors;
  * are then ordered by the query's {@link RankingStrategy} and truncated to the
  * requested limit.
  *
- * <p>The engine reads from a {@link Supplier} of the current metadata snapshot,
- * decoupling it from the {@link com.fileindexer.index.FileIndexer} ownership of
- * the index and making it trivial to test against a fixed collection.
+ * <p>The engine reads candidates from an {@link IndexView}, which decouples it from
+ * the {@link com.fileindexer.index.FileIndexer} ownership of the index. When a query
+ * carries a file-type filter, candidates are pulled from the type secondary index
+ * ({@link IndexView#byType(String)}) instead of scanning the whole index. A
+ * {@link Supplier}-based constructor is retained for tests and the full-scan path.
  */
 public final class QueryEngine {
 
+    private final IndexView view;
     private final Supplier<? extends Iterable<FileMetadata>> source;
 
+    /** Preferred constructor: enables the type-accelerated candidate path. */
+    public QueryEngine(IndexView view) {
+        this.view = view;
+        this.source = null;
+    }
+
+    /** Full-scan constructor over any metadata source (used by tests). */
     public QueryEngine(Supplier<? extends Iterable<FileMetadata>> source) {
+        this.view = null;
         this.source = source;
     }
 
@@ -35,7 +47,7 @@ public final class QueryEngine {
         Predicate<FileMetadata> predicate = buildPredicate(query);
 
         List<FileMetadata> matches = new ArrayList<>();
-        for (FileMetadata meta : source.get()) {
+        for (FileMetadata meta : candidates(query)) {
             if (predicate.test(meta)) {
                 matches.add(meta);
             }
@@ -48,6 +60,23 @@ public final class QueryEngine {
             return new ArrayList<>(matches.subList(0, limit));
         }
         return matches;
+    }
+
+    /**
+     * Selects the candidate set to evaluate. With an {@link IndexView} and a type
+     * filter, only that type's entries are scanned (the type predicate still runs,
+     * so correctness does not depend on the secondary index being exact); otherwise
+     * the full index is scanned.
+     */
+    private Iterable<FileMetadata> candidates(SearchQuery query) {
+        if (view != null) {
+            String type = query.fileType();
+            if (type != null && !type.isEmpty()) {
+                return view.byType(normalizeType(type).toLowerCase());
+            }
+            return view.all();
+        }
+        return source.get();
     }
 
     private Predicate<FileMetadata> buildPredicate(SearchQuery query) {

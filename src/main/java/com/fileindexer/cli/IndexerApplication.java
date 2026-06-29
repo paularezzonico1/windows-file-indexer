@@ -59,7 +59,7 @@ public final class IndexerApplication implements AutoCloseable {
 
         indexer.start();
 
-        QueryEngine engine = new QueryEngine(indexer::snapshot);
+        QueryEngine engine = new QueryEngine(indexer); // uses the type secondary index
         server = new QueryServer(port, new QueryRequestHandler(engine, indexer));
         server.start();
 

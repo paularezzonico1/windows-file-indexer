@@ -8,8 +8,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -29,13 +32,21 @@ import java.util.logging.Logger;
  * query threads never block writers and vice-versa; counters are {@link AtomicLong}s.
  * No coarse {@code synchronized} blocks are needed for the shared state.
  *
+ * <p><b>Secondary index.</b> A {@code type -> set of paths} secondary index
+ * ({@link #typeIndex}) lets type-filtered queries skip a full scan (see
+ * {@link IndexView#byType(String)}). Both maps are kept consistent without a lock:
+ * every per-path mutation runs inside {@link ConcurrentHashMap#compute} on the main
+ * index, which locks that key's bin, so the main-map update and the matching
+ * secondary-index update are serialized for any given path while different paths
+ * proceed concurrently.
+ *
  * <p><b>Checksums.</b> Small files are hashed inline on the consumer thread.
  * Files at or above {@link #largeFileThresholdBytes} are first indexed with an
  * empty checksum and then submitted to a dedicated {@link ExecutorService} so
  * expensive hashing of large files runs in parallel and does not stall the
  * consumer loop.
  */
-public final class FileIndexer {
+public final class FileIndexer implements IndexView {
 
     private static final Logger LOG = Logger.getLogger(FileIndexer.class.getName());
 
@@ -44,6 +55,8 @@ public final class FileIndexer {
 
     private final BlockingQueue<FileEvent> queue;
     private final ConcurrentHashMap<Path, FileMetadata> index = new ConcurrentHashMap<>();
+    /** Secondary index: file type -> set of paths of that type. */
+    private final ConcurrentHashMap<String, Set<Path>> typeIndex = new ConcurrentHashMap<>();
     private final long largeFileThresholdBytes;
 
     private final ExecutorService consumerPool;
@@ -158,7 +171,7 @@ public final class FileIndexer {
         if (size >= largeFileThresholdBytes) {
             // Index immediately without a checksum; hash on the checksum pool.
             FileMetadata pending = new FileMetadata(path, size, modified, FileMetadata.NO_CHECKSUM, type);
-            index.put(pending.path(), pending);
+            store(pending);
             filesIndexed.incrementAndGet();
             checksumPool.submit(() -> computeChecksumAsync(pending));
         } else {
@@ -170,8 +183,32 @@ public final class FileIndexer {
                 checksum = FileMetadata.NO_CHECKSUM;
             }
             FileMetadata meta = new FileMetadata(path, size, modified, checksum, type);
-            index.put(meta.path(), meta);
+            store(meta);
             filesIndexed.incrementAndGet();
+        }
+    }
+
+    /**
+     * Inserts/replaces metadata in the main index and keeps the type secondary
+     * index consistent. The whole update runs inside {@code index.compute}, which
+     * locks the key's bin, so the two maps stay consistent for this path without an
+     * external lock. The remapping function touches only {@link #typeIndex}, never
+     * the main index it is computing on.
+     */
+    private void store(FileMetadata meta) {
+        index.compute(meta.path(), (p, old) -> {
+            if (old != null && !old.fileType().equals(meta.fileType())) {
+                removeFromTypeIndex(old.fileType(), p);
+            }
+            typeIndex.computeIfAbsent(meta.fileType(), k -> ConcurrentHashMap.newKeySet()).add(p);
+            return meta;
+        });
+    }
+
+    private void removeFromTypeIndex(String type, Path path) {
+        Set<Path> paths = typeIndex.get(type);
+        if (paths != null) {
+            paths.remove(path);
         }
     }
 
@@ -194,19 +231,47 @@ public final class FileIndexer {
 
     private void removeFile(Path path) {
         Path key = path.toAbsolutePath().normalize();
-        if (index.remove(key) != null) {
-            filesDeleted.incrementAndGet();
-        }
+        // compute() locks the bin so removal from both maps is serialized per path.
+        index.compute(key, (p, old) -> {
+            if (old != null) {
+                removeFromTypeIndex(old.fileType(), p);
+                filesDeleted.incrementAndGet();
+            }
+            return null; // returning null removes the mapping
+        });
     }
 
     /** Directly inserts metadata (used when restoring from persistence). */
     public void put(FileMetadata metadata) {
-        index.put(metadata.path(), metadata);
+        store(metadata);
     }
 
     /** Live, read-only view of the indexed metadata. */
     public Collection<FileMetadata> snapshot() {
         return Collections.unmodifiableCollection(index.values());
+    }
+
+    @Override
+    public Collection<FileMetadata> all() {
+        return Collections.unmodifiableCollection(index.values());
+    }
+
+    @Override
+    public Collection<FileMetadata> byType(String type) {
+        Set<Path> paths = typeIndex.get(type);
+        if (paths == null || paths.isEmpty()) {
+            return Collections.emptyList();
+        }
+        // Re-read each path from the authoritative index so removed entries are
+        // never returned even if the secondary index lags briefly.
+        List<FileMetadata> out = new ArrayList<>(paths.size());
+        for (Path p : paths) {
+            FileMetadata m = index.get(p);
+            if (m != null) {
+                out.add(m);
+            }
+        }
+        return out;
     }
 
     public FileMetadata get(Path path) {

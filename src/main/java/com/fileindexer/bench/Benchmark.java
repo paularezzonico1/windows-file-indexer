@@ -105,7 +105,7 @@ public final class Benchmark {
                 indexer.size(), indexer.stats().checksumsComputed());
 
         // ---- query latency over the live TCP/JSON server -----------------
-        QueryEngine engine = new QueryEngine(indexer::snapshot);
+        QueryEngine engine = new QueryEngine(indexer); // type-accelerated via secondary index
         QueryServer server = new QueryServer(0, new QueryRequestHandler(engine, indexer));
         server.start();
 
