@@ -75,6 +75,37 @@
                     </execution>
                 </executions>
             </plugin>
+
+            <!-- Code-coverage report (target/site/jacoco/index.html), generated on `mvn verify`. -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.12</version>
+                <configuration>
+                    <!-- Only instrument our own code; the benchmark is a tool, not product logic. -->
+                    <includes>
+                        <include>com/fileindexer/**</include>
+                    </includes>
+                    <excludes>
+                        <exclude>com/fileindexer/bench/**</exclude>
+                    </excludes>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 </project>
