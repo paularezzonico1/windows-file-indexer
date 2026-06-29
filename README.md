@@ -10,6 +10,17 @@ It is built to demonstrate clean OOP, real concurrency, appropriate data
 structures, database persistence, and Windows-platform scripting.
 
 [![CI](https://github.com/paularezzonico1/windows-file-indexer/actions/workflows/ci.yml/badge.svg)](https://github.com/paularezzonico1/windows-file-indexer/actions/workflows/ci.yml)
+![Java](https://img.shields.io/badge/Java-11%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+## Highlights
+
+- **~32,000 files/sec** indexing throughput with per-file SHA-256 (10,000 files, Apple M2; measured — see [`BENCHMARKS.md`](BENCHMARKS.md)).
+- **4.6 ms p50 / 10 ms p99** query latency over the TCP + JSON server.
+- **44 automated tests, ~78% line coverage** (JUnit 5), run on both Linux and Windows in CI.
+- **Lock-free hot path:** producer/consumer over a `BlockingQueue`, `ConcurrentHashMap` index, `AtomicLong` counters, non-blocking NIO server — no locks on the per-event or per-query path.
+- **Design patterns with intent:** Strategy (ranking), Repository (persistence), plus immutable value objects.
+- **Zero third-party runtime deps** beyond the SQLite JDBC driver — the JSON protocol and CLI parser are hand-written.
 
 ### Why I built this
 
