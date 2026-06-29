@@ -3,6 +3,7 @@ package com.fileindexer.watcher;
 import com.fileindexer.model.FileEvent;
 
 import java.io.IOException;
+import java.nio.file.ClosedWatchServiceException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -90,6 +91,9 @@ public final class FileWatcher implements Runnable {
                     key = watchService.take();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
+                    break;
+                } catch (ClosedWatchServiceException e) {
+                    // stop() closed the service; this is the normal shutdown path.
                     break;
                 }
 
