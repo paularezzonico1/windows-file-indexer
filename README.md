@@ -11,6 +11,35 @@ It is built to demonstrate clean **OOP**, real **concurrency**, appropriate
 
 [![CI](https://github.com/paularezzonico1/windows-file-indexer/actions/workflows/ci.yml/badge.svg)](https://github.com/paularezzonico1/windows-file-indexer/actions/workflows/ci.yml)
 
+### Why I built this
+
+This project is my way of taking everything from my object-oriented programming
+class out of toy exercises and into something that actually runs end-to-end. In
+class the big ideas — **encapsulation**, **polymorphism**, **interfaces vs.
+implementations**, and the **GoF design patterns** — usually showed up one at a
+time in small examples. I wanted to see whether I could make them earn their keep
+in a single real system, so I deliberately wired them into a tool I'd genuinely use:
+something that watches my files and lets me query them.
+
+Concretely, the course concepts map onto the code like this:
+
+- **Encapsulation & immutability** → `FileMetadata`/`FileEvent` are immutable value
+  objects with value-based `equals`/`hashCode`; nothing outside a class can mutate
+  its state, which is also what makes them safe to share across threads.
+- **Polymorphism & the Strategy pattern** → result ranking is a `RankingStrategy`
+  interface with `BySizeRanking` / `ByRecencyRanking` / `ByNameRanking`
+  implementations, selected at runtime instead of with a giant `if/else`.
+- **Programming to an interface (Repository pattern)** → the rest of the app talks
+  to `FileRepository`, never to SQL; `SqliteFileRepository` is just one
+  implementation, so the storage could be swapped without touching anything else.
+- **Separation of concerns / single responsibility** → the watcher, indexer, query
+  engine, persistence layer, and server are each one focused class, wired together
+  by `IndexerApplication`.
+
+The longer write-up of these decisions — *why* Strategy, *why* Repository, *why* a
+non-blocking server, and how the concurrency fits in — is in [`DESIGN.md`](DESIGN.md).
+Building it this way is what made the patterns finally click for me beyond the exam.
+
 ---
 
 ## Architecture
