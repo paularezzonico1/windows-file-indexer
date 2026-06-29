@@ -6,8 +6,10 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.LinkedHashMap;
@@ -48,21 +50,26 @@ public final class Main {
         int port = parser.getInt("port", DEFAULT_PORT);
 
         if (parser.has("query")) {
-            runQuery(parser, port);
+            System.exit(runQuery(parser, port));
             return;
         }
 
         if (parser.has("watch")) {
-            runDaemon(parser, port);
+            System.exit(runDaemon(parser, port));
             return;
         }
 
         printUsage();
     }
 
-    private static void runDaemon(ArgsParser parser, int port) throws IOException {
+    private static int runDaemon(ArgsParser parser, int port) throws IOException {
         Path watchRoot = Paths.get(parser.get("watch")).toAbsolutePath().normalize();
         String dbPath = parser.get("db", DEFAULT_DB);
+
+        if (!Files.isDirectory(watchRoot)) {
+            System.err.println("error: --watch path is not an existing directory: " + watchRoot);
+            return 2;
+        }
 
         IndexerApplication app = new IndexerApplication(watchRoot, port, dbPath);
         app.start();
@@ -80,9 +87,10 @@ public final class Main {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        return 0;
     }
 
-    private static void runQuery(ArgsParser parser, int port) throws IOException {
+    private static int runQuery(ArgsParser parser, int port) {
         String host = parser.get("host", "localhost");
 
         Map<String, Object> request = new LinkedHashMap<>();
@@ -101,8 +109,17 @@ public final class Main {
             request.put("limit", (long) parser.getInt("limit", 0));
         }
 
-        String response = sendRequest(host, port, Json.write(request));
-        System.out.println(response);
+        try {
+            System.out.println(sendRequest(host, port, Json.write(request)));
+            return 0;
+        } catch (ConnectException e) {
+            System.err.println("error: could not connect to indexer at " + host + ":" + port
+                    + " — is the daemon running? Start it with --watch <dir>.");
+            return 1;
+        } catch (IOException e) {
+            System.err.println("error: query failed: " + e.getMessage());
+            return 1;
+        }
     }
 
     /** Opens a socket, sends one newline-delimited JSON request, returns the reply line. */
